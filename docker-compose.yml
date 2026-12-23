@@ -23,11 +23,15 @@ services:
         REACT_APP_API_URL: /api
     container_name: jobtracker-client
     restart: unless-stopped
-    ports:
-      # Standalone EC2: use "80:80"
-      # Sharing EC2 with Code_Edit-App + Caddy on 80/443: keep "127.0.0.1:8080:80"
-      - "127.0.0.1:8080:80"
     depends_on:
       server:
         condition: service_healthy
+    networks:
+      - default
+      - proxy_net
     mem_limit: 64m
+    
+networks:
+  default:
+  proxy_net:
+    external: true
