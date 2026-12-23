@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../api/client";
 import "./Dashboard.css";
+import ResumeStudio from "../components/ResumeStudio";
 
 const STATUSES = ["Wishlist", "Applied", "OA", "Interview", "Offer", "Rejected"];
 const WORK_MODES = ["Remote", "Hybrid", "Onsite"];
@@ -43,6 +44,16 @@ const isOverdueFollowUp = (job) => {
   return false;
 };
 
+const formatSyncTime = (dateVal) => {
+  if (!dateVal) return "Not synced yet";
+  const mins = Math.floor((Date.now() - new Date(dateVal).getTime()) / 60000);
+  if (mins < 1) return "Synced just now";
+  if (mins < 60) return `Synced ${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `Synced ${hrs}h ago`;
+  return `Synced ${new Date(dateVal).toLocaleDateString()}`;
+};
+
 const isUpcomingInterview = (job) =>
   Boolean(job.interviewDate && new Date(job.interviewDate) >= new Date());
 
@@ -59,8 +70,17 @@ function Dashboard({ darkMode, setDarkMode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingJob, setEditingJob] = useState(null);
+  const [showAddModal, setShowAddModal] = useState(false);
   const [draggedJobId, setDraggedJobId] = useState(null);
+  const [gmailStatus, setGmailStatus] = useState({
+    connected: false,
+    email: "",
+    lastSyncedAt: null,
+  });
+  const [isSyncingGmail, setIsSyncingGmail] = useState(false);
+  const [syncMessage, setSyncMessage] = useState("");
   const navigate = useNavigate();
+  const [savedResumes, setSavedResumes] = useState([]);
 
   const fetchDashboardData = useCallback(async () => {
     setError("");
@@ -88,10 +108,16 @@ function Dashboard({ darkMode, setDarkMode }) {
   }, [activeTab, search, statusFilter, workModeFilter, sortBy]);
 
   useEffect(() => {
-    api.get("/auth/me")
+    api
+      .get("/auth/me")
       .then((res) => setUser(res.data))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    api.get("/resumes").then((res) => setSavedResumes(res.data))
+      .catch(() => {});
+  }, [activeTab]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -100,12 +126,87 @@ function Dashboard({ darkMode, setDarkMode }) {
     return () => clearTimeout(timer);
   }, [fetchDashboardData]);
 
+  useEffect(() => {
+    api
+      .get("/gmail/status")
+      .then((res) => setGmailStatus(res.data))
+      .catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("gmail") == "connected") {
+      setSyncMessage(
+        "Gmail connected. Click sync to import your recent applications.",
+      );
+      window.history.replaceState({}, "", "/Dashboard");
+    } else if (params.get("gmail") === "error") {
+      setError(
+        "Could not connect Gmail. Check your OAuth configuration and try again.",
+      );
+      window.history.replaceState({}, "", "/Dashboard");
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!syncMessage) return;
+    const timer = setTimeout(() => setSyncMessage(""), 5000);
+    return () => clearTimeout(timer);
+  }, [syncMessage]);
+
+  const connectGmail = async () => {
+    setError("");
+    try {
+      const res = await api.get("/gmail/auth-url");
+      window.location.href = res.data.url;
+    } catch (err) {
+      setError(
+        "Failed to start Gmail connection: " +
+          (err.response?.data?.message || err.message),
+      );
+    }
+  };
+
+  const syncGmail = async () => {
+    setError("");
+    setSyncMessage("");
+    setIsSyncingGmail(true);
+    try {
+      const res = await api.post("/gmail/sync", { days: 30 });
+      setGmailStatus((prev) => ({
+        ...prev,
+        lastSyncedAt: res.data.lastSyncedAt,
+      }));
+      setSyncMessage(
+        `Gmail sync complete: ${res.data.created} added, ${res.data.updated} updated (${res.data.scanned} emails scanned).`,
+      );
+      fetchDashboardData();
+    } catch (err) {
+      setError(
+        "Gmail sync failed: " + (err.response?.data?.message || err.message),
+      );
+    } finally {
+      setIsSyncingGmail(false);
+    }
+  };
+
+  const disconnectGmail = async () => {
+    if (!window.confirm("Disconnect Gmail auto-sync? Existing imported jobs will stay in your tracker.")) return;
+    setError("");
+    try {
+      await api.delete("/gmail/disconnect");
+      setGmailStatus({ connected: false, email: "", lastSyncedAt: null });
+      setSyncMessage("Gmail disconnected.");
+    } catch (err) {
+      setError("Failed to disconnect Gmail: " + (err.response?.data?.message || err.message));
+    }
+  };
+
   const createJob = async (e) => {
     e.preventDefault();
     setError("");
     try {
       await api.post("/jobs", normalizePayload(form));
       setForm({ ...EMPTY_FORM, appliedDate: new Date().toISOString().split("T")[0] });
+      setShowAddModal(false);
       fetchDashboardData();
     } catch (err) {
       setError("Failed to create job: " + (err.response?.data?.message || err.message));
@@ -231,11 +332,41 @@ function Dashboard({ darkMode, setDarkMode }) {
           >
             Analytics
           </button>
+
+          <button
+            type="button"
+            className={activeTab === "resumes" ? "active" : ""}
+            onClick={() => setActiveTab("resumes")}
+          >
+            Resumes & ATS
+          </button>
         </nav>
 
-        <div className="sidebar-note">
-          <strong>{stats?.upcomingInterviews ?? 0}</strong>
-          <span>Upcoming interviews scheduled</span>
+        <div className="sidebar-footer">
+          {gmailStatus.connected && (
+            <div className="sidebar-gmail">
+              <div className="sidebar-gmail-top">
+                <span className="gmail-dot" />
+                <strong>Gmail Connected</strong>
+              </div>
+              <span className="sidebar-gmail-email">{gmailStatus.email}</span>
+              <span className="sidebar-gmail-time">{formatSyncTime(gmailStatus.lastSyncedAt)}</span>
+              <button type="button" className="disconnect-link" onClick={disconnectGmail}>
+                Disconnect
+              </button>
+            </div>
+          )}
+          <div className="sidebar-note">
+            <strong>{stats?.upcomingInterviews ?? 0}</strong>
+            <span>Upcoming interviews scheduled</span>
+          </div>
+          <button
+            type="button"
+            className="logout-btn sidebar-logout"
+            onClick={logout}
+          >
+            Logout
+          </button>
         </div>
       </aside>
 
@@ -247,17 +378,45 @@ function Dashboard({ darkMode, setDarkMode }) {
               {activeTab === "applications" && "Applications"}
               {activeTab === "kanban" && "Pipeline Board"}
               {activeTab === "analytics" && "Search Analytics"}
+              {activeTab === "resumes" && "Resume & ATS Studio"}
             </h1>
           </div>
           <div className="nav-actions">
+            <button
+              type="button"
+              className="primary-inline-btn"
+              onClick={() => setShowAddModal(true)}
+            >
+              + Add Job
+            </button>
             <button className="ghost-btn" onClick={exportCsv}>
               Export CSV
             </button>
-            <button className="ghost-btn" onClick={() => setDarkMode((prev) => !prev)}>
+            {gmailStatus.connected ? (
+              <button
+                type="button"
+                className="ghost-btn"
+                disabled={isSyncingGmail}
+                onClick={syncGmail}
+                title={`Connected as ${gmailStatus.email}`}
+              >
+                {isSyncingGmail ? "Syncing..." : "Sync Gmail"}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={connectGmail}
+              >
+                Connect Gmail
+              </button>
+            )}
+            
+            <button
+              className="ghost-btn"
+              onClick={() => setDarkMode((prev) => !prev)}
+            >
               {darkMode ? "Light mode" : "Dark mode"}
-            </button>
-            <button className="logout-btn" onClick={logout}>
-              Logout
             </button>
           </div>
         </header>
@@ -272,259 +431,154 @@ function Dashboard({ darkMode, setDarkMode }) {
         </section>
 
         {error && <p className="form-error">{error}</p>}
+        {syncMessage && <p className="status-banner">{syncMessage}</p>}
 
         {activeTab === "applications" && (
-          <div className="dashboard-grid">
-            <section className="panel application-panel">
-              <div className="panel-header">
-                <div>
-                  <p>New application</p>
-                  <h2>Add a role</h2>
-                </div>
+          <section className="panel list-panel">
+            <div className="panel-header list-header">
+              <div>
+                <p>Applications</p>
+                <h2>{jobs.length} visible</h2>
               </div>
 
-              <form onSubmit={createJob} className="job-form">
-                <label>
-                  Company *
-                  <input
-                    placeholder="e.g. Stripe"
-                    required
-                    value={form.company}
-                    onChange={(e) => setForm({ ...form, company: e.target.value })}
-                  />
-                </label>
+              <div className="filters">
+                <input
+                  placeholder="Search company, role, location..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="All">All statuses</option>
+                  {STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={workModeFilter}
+                  onChange={(e) => setWorkModeFilter(e.target.value)}
+                >
+                  <option value="All">All modes</option>
+                  {WORK_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="company">Company A–Z</option>
+                  <option value="interview">Interview date</option>
+                </select>
+              </div>
+            </div>
 
-                <label>
-                  Role *
-                  <input
-                    placeholder="e.g. Full-Stack Engineer"
-                    required
-                    value={form.role}
-                    onChange={(e) => setForm({ ...form, role: e.target.value })}
-                  />
-                </label>
+            {isLoading && <p className="loading-state">Loading jobs...</p>}
 
-                <div className="form-row">
-                  <label>
-                    Status
+            <div className="job-list">
+              {!isLoading && jobs.length === 0 && (
+                <div className="empty-state">
+                  <h3>No applications found</h3>
+                  <p>
+                    Add a role or adjust your filters to see applications here.
+                  </p>
+                </div>
+              )}
+
+              {jobs.map((job) => (
+                <div className="job-card" key={job._id}>
+                  <div className="job-header">
+                    <div>
+                      <h3>{job.company}</h3>
+                      <p>{job.role}</p>
+                    </div>
+                    <span className={`status ${job.status.toLowerCase()}`}>
+                      {job.status}
+                    </span>
+                  </div>
+
+                  <div className="job-meta">
+                    {job.workMode && (
+                      <span className="meta-pill">{job.workMode}</span>
+                    )}
+                    {job.location && (
+                      <span className="meta-pill">{job.location}</span>
+                    )}
+                    {job.salary && (
+                      <span className="meta-pill">{job.salary}</span>
+                    )}
+                    {job.resumeVersion && (
+                      <span className="meta-pill">CV: {job.resumeVersion}</span>
+                    )}
+                    {isUpcomingInterview(job) && (
+                      <span className="meta-pill alert-info">
+                        Interview:{" "}
+                        {new Date(job.interviewDate).toLocaleDateString()}
+                      </span>
+                    )}
+                    {isOverdueFollowUp(job) && (
+                      <span className="meta-pill alert-warn">
+                        Follow-up due
+                      </span>
+                    )}
+                  </div>
+
+                  {(job.notes || job.jobDescription) && (
+                    <p className="job-description">
+                      {job.notes || job.jobDescription}
+                    </p>
+                  )}
+
+                  <small>
+                    Applied {new Date(job.appliedDate).toLocaleDateString()}
+                    {job.referral ? ` • Referral: ${job.referral}` : ""}
+                    {job.jobUrl && (
+                      <>
+                        {" • "}
+                        <a href={job.jobUrl} target="_blank" rel="noreferrer">
+                          Job posting ↗
+                        </a>
+                      </>
+                    )}
+                  </small>
+
+                  <div className="job-actions">
                     <select
-                      value={form.status}
-                      onChange={(e) => setForm({ ...form, status: e.target.value })}
+                      value={job.status}
+                      onChange={(e) =>
+                        updateJob(job._id, { status: e.target.value })
+                      }
+                      aria-label={`Update status for ${job.company}`}
                     >
                       {STATUSES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
                       ))}
                     </select>
-                  </label>
-
-                  <label>
-                    Work mode
-                    <select
-                      value={form.workMode}
-                      onChange={(e) => setForm({ ...form, workMode: e.target.value })}
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      onClick={() => openEditModal(job)}
                     >
-                      {WORK_MODES.map((m) => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <div className="form-row">
-                  <label>
-                    Location
-                    <input
-                      placeholder="Bengaluru / Remote"
-                      value={form.location}
-                      onChange={(e) => setForm({ ...form, location: e.target.value })}
-                    />
-                  </label>
-
-                  <label>
-                    Salary / CTC
-                    <input
-                      placeholder="e.g. 14-18 LPA"
-                      value={form.salary}
-                      onChange={(e) => setForm({ ...form, salary: e.target.value })}
-                    />
-                  </label>
-                </div>
-
-                <div className="form-row">
-                  <label>
-                    Applied date
-                    <input
-                      type="date"
-                      value={form.appliedDate}
-                      onChange={(e) => setForm({ ...form, appliedDate: e.target.value })}
-                    />
-                  </label>
-
-                  <label>
-                    Follow-up date
-                    <input
-                      type="date"
-                      value={form.followUpDate}
-                      onChange={(e) => setForm({ ...form, followUpDate: e.target.value })}
-                    />
-                  </label>
-                </div>
-
-                <label>
-                  Job URL
-                  <input
-                    type="url"
-                    placeholder="https://..."
-                    value={form.jobUrl}
-                    onChange={(e) => setForm({ ...form, jobUrl: e.target.value })}
-                  />
-                </label>
-
-                <div className="form-row">
-                  <label>
-                    Resume version
-                    <input
-                      placeholder="e.g. FullStack_v3.pdf"
-                      value={form.resumeVersion}
-                      onChange={(e) => setForm({ ...form, resumeVersion: e.target.value })}
-                    />
-                  </label>
-
-                  <label>
-                    Referral
-                    <input
-                      placeholder="Contact name"
-                      value={form.referral}
-                      onChange={(e) => setForm({ ...form, referral: e.target.value })}
-                    />
-                  </label>
-                </div>
-
-                <label>
-                  Notes / Job description
-                  <textarea
-                    placeholder="Tech stack, prep notes, recruiter details..."
-                    value={form.notes}
-                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  />
-                </label>
-
-                <button type="submit">Add job</button>
-              </form>
-            </section>
-
-            <section className="panel list-panel">
-              <div className="panel-header list-header">
-                <div>
-                  <p>Applications</p>
-                  <h2>{jobs.length} visible</h2>
-                </div>
-
-                <div className="filters">
-                  <input
-                    placeholder="Search company, role, location..."
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                  <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-                    <option value="All">All statuses</option>
-                    {STATUSES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
-                  <select value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)}>
-                    <option value="All">All modes</option>
-                    {WORK_MODES.map((m) => (
-                      <option key={m} value={m}>{m}</option>
-                    ))}
-                  </select>
-                  <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                    <option value="company">Company A–Z</option>
-                    <option value="interview">Interview date</option>
-                  </select>
-                </div>
-              </div>
-
-              {isLoading && <p className="loading-state">Loading jobs...</p>}
-
-              <div className="job-list">
-                {!isLoading && jobs.length === 0 && (
-                  <div className="empty-state">
-                    <h3>No applications found</h3>
-                    <p>Add a role or adjust your filters to see applications here.</p>
+                      Edit
+                    </button>
+                    <button type="button" onClick={() => deleteJob(job._id)}>
+                      Delete
+                    </button>
                   </div>
-                )}
-
-                {jobs.map((job) => (
-                  <div className="job-card" key={job._id}>
-                    <div className="job-header">
-                      <div>
-                        <h3>{job.company}</h3>
-                        <p>{job.role}</p>
-                      </div>
-                      <span className={`status ${job.status.toLowerCase()}`}>{job.status}</span>
-                    </div>
-
-                    <div className="job-meta">
-                      {job.workMode && <span className="meta-pill">{job.workMode}</span>}
-                      {job.location && <span className="meta-pill">{job.location}</span>}
-                      {job.salary && <span className="meta-pill">{job.salary}</span>}
-                      {job.resumeVersion && <span className="meta-pill">CV: {job.resumeVersion}</span>}
-                      {isUpcomingInterview(job) && (
-                        <span className="meta-pill alert-info">
-                          Interview: {new Date(job.interviewDate).toLocaleDateString()}
-                        </span>
-                      )}
-                      {isOverdueFollowUp(job) && (
-                        <span className="meta-pill alert-warn">Follow-up due</span>
-                      )}
-                    </div>
-
-                    {(job.notes || job.jobDescription) && (
-                      <p className="job-description">{job.notes || job.jobDescription}</p>
-                    )}
-
-                    <small>
-                      Applied {new Date(job.appliedDate).toLocaleDateString()}
-                      {job.referral ? ` • Referral: ${job.referral}` : ""}
-                      {job.jobUrl && (
-                        <>
-                          {" • "}
-                          <a href={job.jobUrl} target="_blank" rel="noreferrer">
-                            Job posting ↗
-                          </a>
-                        </>
-                      )}
-                    </small>
-
-                    <div className="job-actions">
-                      <select
-                        value={job.status}
-                        onChange={(e) => updateJob(job._id, { status: e.target.value })}
-                        aria-label={`Update status for ${job.company}`}
-                      >
-                        {STATUSES.map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="secondary-btn"
-                        onClick={() => openEditModal(job)}
-                      >
-                        Edit
-                      </button>
-                      <button type="button" onClick={() => deleteJob(job._id)}>
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+                </div>
+              ))}
+            </div>
+          </section>
         )}
 
         {activeTab === "kanban" && (
@@ -555,12 +609,18 @@ function Dashboard({ darkMode, setDarkMode }) {
                         <strong>{job.company}</strong>
                         <p>{job.role}</p>
                         <div className="job-meta">
-                          {job.salary && <span className="meta-pill">{job.salary}</span>}
+                          {job.salary && (
+                            <span className="meta-pill">{job.salary}</span>
+                          )}
                           {isOverdueFollowUp(job) && (
-                            <span className="meta-pill alert-warn">Follow-up</span>
+                            <span className="meta-pill alert-warn">
+                              Follow-up
+                            </span>
                           )}
                         </div>
-                        <small>{new Date(job.appliedDate).toLocaleDateString()}</small>
+                        <small>
+                          {new Date(job.appliedDate).toLocaleDateString()}
+                        </small>
                       </div>
                     ))}
                     {columnJobs.length === 0 && (
@@ -586,12 +646,16 @@ function Dashboard({ darkMode, setDarkMode }) {
               <div className="funnel-list">
                 {STATUSES.map((status) => {
                   const count = stats?.byStatus?.[status] ?? 0;
-                  const pct = stats?.total ? Math.round((count / stats.total) * 100) : 0;
+                  const pct = stats?.total
+                    ? Math.round((count / stats.total) * 100)
+                    : 0;
                   return (
                     <div className="funnel-row" key={status}>
                       <div className="funnel-label">
                         <span>{status}</span>
-                        <strong>{count} ({pct}%)</strong>
+                        <strong>
+                          {count} ({pct}%)
+                        </strong>
                       </div>
                       <div className="funnel-track">
                         <div
@@ -619,7 +683,11 @@ function Dashboard({ darkMode, setDarkMode }) {
                   <p className="muted-copy">No upcoming interview dates set.</p>
                 ) : (
                   upcomingList.map((job) => (
-                    <div className="action-item" key={job._id} onClick={() => openEditModal(job)}>
+                    <div
+                      className="action-item"
+                      key={job._id}
+                      onClick={() => openEditModal(job)}
+                    >
                       <div>
                         <strong>{job.company}</strong>
                         <span>{job.role}</span>
@@ -631,12 +699,18 @@ function Dashboard({ darkMode, setDarkMode }) {
                   ))
                 )}
 
-                <h3 style={{ marginTop: "20px" }}>Overdue Follow-Ups ({followUpList.length})</h3>
+                <h3 style={{ marginTop: "20px" }}>
+                  Overdue Follow-Ups ({followUpList.length})
+                </h3>
                 {followUpList.length === 0 ? (
                   <p className="muted-copy">All caught up on follow-ups.</p>
                 ) : (
                   followUpList.map((job) => (
-                    <div className="action-item" key={job._id} onClick={() => openEditModal(job)}>
+                    <div
+                      className="action-item"
+                      key={job._id}
+                      onClick={() => openEditModal(job)}
+                    >
                       <div>
                         <strong>{job.company}</strong>
                         <span>{job.role}</span>
@@ -649,7 +723,182 @@ function Dashboard({ darkMode, setDarkMode }) {
             </section>
           </div>
         )}
+        {activeTab === "resumes" && <ResumeStudio jobs={jobs} />}
       </main>
+
+      {showAddModal && (
+        <div className="modal-backdrop" onClick={() => setShowAddModal(false)}>
+          <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="panel-header">
+              <div>
+                <p>New application</p>
+                <h2>Add a role</h2>
+              </div>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => setShowAddModal(false)}
+              >
+                Close
+              </button>
+            </div>
+
+            <form onSubmit={createJob} className="job-form">
+              <div className="form-row">
+                <label>
+                  Company *
+                  <input
+                    placeholder="e.g. Stripe"
+                    required
+                    value={form.company}
+                    onChange={(e) =>
+                      setForm({ ...form, company: e.target.value })
+                    }
+                  />
+                </label>
+
+                <label>
+                  Role *
+                  <input
+                    placeholder="e.g. Full-Stack Engineer"
+                    required
+                    value={form.role}
+                    onChange={(e) => setForm({ ...form, role: e.target.value })}
+                  />
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  Status
+                  <select
+                    value={form.status}
+                    onChange={(e) =>
+                      setForm({ ...form, status: e.target.value })
+                    }
+                  >
+                    {STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label>
+                  Work mode
+                  <select
+                    value={form.workMode}
+                    onChange={(e) =>
+                      setForm({ ...form, workMode: e.target.value })
+                    }
+                  >
+                    {WORK_MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  Location
+                  <input
+                    placeholder="Hyderabad / Remote"
+                    value={form.location}
+                    onChange={(e) =>
+                      setForm({ ...form, location: e.target.value })
+                    }
+                  />
+                </label>
+
+                <label>
+                  Salary / CTC
+                  <input
+                    placeholder="e.g. 14-18 LPA"
+                    value={form.salary}
+                    onChange={(e) =>
+                      setForm({ ...form, salary: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="form-row">
+                <label>
+                  Applied date
+                  <input
+                    type="date"
+                    value={form.appliedDate}
+                    onChange={(e) =>
+                      setForm({ ...form, appliedDate: e.target.value })
+                    }
+                  />
+                </label>
+
+                <label>
+                  Follow-up date
+                  <input
+                    type="date"
+                    value={form.followUpDate}
+                    onChange={(e) =>
+                      setForm({ ...form, followUpDate: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label>
+                Job URL
+                <input
+                  type="url"
+                  placeholder="https://..."
+                  value={form.jobUrl}
+                  onChange={(e) => setForm({ ...form, jobUrl: e.target.value })}
+                />
+              </label>
+
+              <div className="form-row">
+                <label>
+                  Resume version
+                  <input
+                    list="resume-versions-list"
+                    placeholder="Select saved resume or type name"
+                    value={form.resumeVersion}
+                    onChange={(e) => setForm({ ...form, resumeVersion: e.target.value })}
+                  />
+                </label>
+
+                <label>
+                  Referral
+                  <input
+                    placeholder="Contact name"
+                    value={form.referral}
+                    onChange={(e) =>
+                      setForm({ ...form, referral: e.target.value })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label>
+                Job description
+                <textarea
+                  placeholder="Tech stack, prep notes, recruiter details..."
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                />
+              </label>
+
+              <div className="modal-actions">
+                <button type="submit">Add job</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {editingJob && (
         <div className="modal-backdrop" onClick={() => setEditingJob(null)}>
@@ -659,7 +908,11 @@ function Dashboard({ darkMode, setDarkMode }) {
                 <p>Edit application</p>
                 <h2>{editingJob.company}</h2>
               </div>
-              <button type="button" className="ghost-btn" onClick={() => setEditingJob(null)}>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => setEditingJob(null)}
+              >
                 Close
               </button>
             </div>
@@ -671,7 +924,9 @@ function Dashboard({ darkMode, setDarkMode }) {
                   <input
                     required
                     value={editingJob.company}
-                    onChange={(e) => setEditingJob({ ...editingJob, company: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, company: e.target.value })
+                    }
                   />
                 </label>
                 <label>
@@ -679,7 +934,9 @@ function Dashboard({ darkMode, setDarkMode }) {
                   <input
                     required
                     value={editingJob.role}
-                    onChange={(e) => setEditingJob({ ...editingJob, role: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, role: e.target.value })
+                    }
                   />
                 </label>
               </div>
@@ -689,10 +946,14 @@ function Dashboard({ darkMode, setDarkMode }) {
                   Status
                   <select
                     value={editingJob.status}
-                    onChange={(e) => setEditingJob({ ...editingJob, status: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, status: e.target.value })
+                    }
                   >
                     {STATUSES.map((s) => (
-                      <option key={s} value={s}>{s}</option>
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -700,10 +961,14 @@ function Dashboard({ darkMode, setDarkMode }) {
                   Work mode
                   <select
                     value={editingJob.workMode}
-                    onChange={(e) => setEditingJob({ ...editingJob, workMode: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, workMode: e.target.value })
+                    }
                   >
                     {WORK_MODES.map((m) => (
-                      <option key={m} value={m}>{m}</option>
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
                     ))}
                   </select>
                 </label>
@@ -714,14 +979,18 @@ function Dashboard({ darkMode, setDarkMode }) {
                   Location
                   <input
                     value={editingJob.location}
-                    onChange={(e) => setEditingJob({ ...editingJob, location: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, location: e.target.value })
+                    }
                   />
                 </label>
                 <label>
                   Salary / CTC
                   <input
                     value={editingJob.salary}
-                    onChange={(e) => setEditingJob({ ...editingJob, salary: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, salary: e.target.value })
+                    }
                   />
                 </label>
               </div>
@@ -732,7 +1001,12 @@ function Dashboard({ darkMode, setDarkMode }) {
                   <input
                     type="date"
                     value={editingJob.interviewDate}
-                    onChange={(e) => setEditingJob({ ...editingJob, interviewDate: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({
+                        ...editingJob,
+                        interviewDate: e.target.value,
+                      })
+                    }
                   />
                 </label>
                 <label>
@@ -740,7 +1014,12 @@ function Dashboard({ darkMode, setDarkMode }) {
                   <input
                     type="date"
                     value={editingJob.followUpDate}
-                    onChange={(e) => setEditingJob({ ...editingJob, followUpDate: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({
+                        ...editingJob,
+                        followUpDate: e.target.value,
+                      })
+                    }
                   />
                 </label>
               </div>
@@ -749,15 +1028,24 @@ function Dashboard({ darkMode, setDarkMode }) {
                 <label>
                   Resume version
                   <input
+                    list="resume-versions-list"
+                    placeholder="Select saved resume or type name"
                     value={editingJob.resumeVersion}
-                    onChange={(e) => setEditingJob({ ...editingJob, resumeVersion: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({
+                        ...editingJob,
+                        resumeVersion: e.target.value,
+                      })
+                    }
                   />
                 </label>
                 <label>
                   Referral
                   <input
                     value={editingJob.referral}
-                    onChange={(e) => setEditingJob({ ...editingJob, referral: e.target.value })}
+                    onChange={(e) =>
+                      setEditingJob({ ...editingJob, referral: e.target.value })
+                    }
                   />
                 </label>
               </div>
@@ -767,7 +1055,9 @@ function Dashboard({ darkMode, setDarkMode }) {
                 <input
                   type="url"
                   value={editingJob.jobUrl}
-                  onChange={(e) => setEditingJob({ ...editingJob, jobUrl: e.target.value })}
+                  onChange={(e) =>
+                    setEditingJob({ ...editingJob, jobUrl: e.target.value })
+                  }
                 />
               </label>
 
@@ -775,7 +1065,9 @@ function Dashboard({ darkMode, setDarkMode }) {
                 Notes
                 <textarea
                   value={editingJob.notes}
-                  onChange={(e) => setEditingJob({ ...editingJob, notes: e.target.value })}
+                  onChange={(e) =>
+                    setEditingJob({ ...editingJob, notes: e.target.value })
+                  }
                 />
               </label>
 
@@ -786,6 +1078,13 @@ function Dashboard({ darkMode, setDarkMode }) {
           </div>
         </div>
       )}
+      <datalist id="resume-versions-list">
+        {savedResumes.map((r) => (
+          <option key={r._id} value={r.title}>
+            {r.targetRole ? `${r.title} (${r.targetRole})` : r.title}
+          </option>
+        ))}
+      </datalist>
     </div>
   );
 }

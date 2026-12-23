@@ -82,9 +82,18 @@ const jobSchema = new mongoose.Schema({
         trim: true,
         maxlength: 3000,
         default: ""
+    },
+    source: {
+        type: String,
+        enum: ["manual", "gmail"],
+        default: "manual"
+    },
+    sourcceEmailId: {
+        type: String,
+        default: undefined
     }
 }, { timestamps: true });
 
-jobSchema.index({ userId: 1, appliedDate: -1 });
+jobSchema.index({ userId: 1, appliedDate: -1 }, {unique: true, sparse: true});
 
 module.exports = mongoose.model('Job', jobSchema);

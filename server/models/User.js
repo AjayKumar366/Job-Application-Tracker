@@ -17,7 +17,20 @@ const userSchema = new mongoose.Schema({
     },
     password: {
         type: String,
-        required: true
+        required: false,
+        default: ""
+    },
+    googleId : {
+        type:String,
+        default: undefined
+    },
+    gmail: {
+        connected: { type: Boolean, default: false },
+        email: { type: String, default: "" },
+        accessToken: { type: String, default: "" },
+        refreshToken: { type: String, default: "" },
+        expiryDate: { type: Number, default: 0 },
+        lastSyncedAt: { type: Date, default: null }
     }
 }, { timestamps: true });
 
