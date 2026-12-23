@@ -1,6 +1,6 @@
 const Job = require('../models/job');
 const Resume = require('../models/Resume');
-const { extractSkiild } = require('../utils/atsAnalyzer');
+const { extractSkills } = require('../utils/atsAnalyzer');
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const Jwt = require('jsonwebtoken');
