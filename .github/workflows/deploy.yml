@@ -71,7 +71,7 @@ jobs:
             # Verify live API + MongoDB health
             echo "Waiting for health check..."
             for i in $(seq 1 12); do
-              if curl -fsS https://ajay-jobtracker.duckdns.org/api/health > /dev/null; then
+              if curl -fsS https://job-tracker-app.duckdns.org/api/health > /dev/null; then
                 echo "Health check passed!"
                 docker compose ps
                 docker image prune -f
