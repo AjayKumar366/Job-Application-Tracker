@@ -199,19 +199,6 @@ The frontend will be available at:
 
 ---
 
-## Application Screenshots
-
-Add your application screenshots here:
-
-| Applications Dashboard | Kanban Board |
-|---|---|
-| Add dashboard screenshot | Add Kanban screenshot |
-
-| Analytics Dashboard |
-|---|
-| Add analytics screenshot |
-
----
 
 ## Future Improvements
 

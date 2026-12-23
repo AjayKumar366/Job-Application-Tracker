@@ -10,6 +10,7 @@ COPY . .
 # Relative /api routes through the same Nginx host (avoids CORS issues)
 ARG REACT_APP_API_URL=/api
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
+ENV NODE_OPTIONS=--max-old-space-size=1024
 
 RUN npm run build
 
