@@ -81,6 +81,11 @@ function Dashboard({ darkMode, setDarkMode }) {
   const [syncMessage, setSyncMessage] = useState("");
   const navigate = useNavigate();
   const [savedResumes, setSavedResumes] = useState([]);
+  const [viewMode, setViewMode] = useState(() => localStorage.getItem("applicationsViewMode") || "list");
+  
+  useEffect(() => {
+    localStorage.setItem("applicationsViewMode", viewMode);
+  }, [viewMode]);
 
   const fetchDashboardData = useCallback(async () => {
     setError("");
@@ -350,8 +355,14 @@ function Dashboard({ darkMode, setDarkMode }) {
                 <strong>Gmail Connected</strong>
               </div>
               <span className="sidebar-gmail-email">{gmailStatus.email}</span>
-              <span className="sidebar-gmail-time">{formatSyncTime(gmailStatus.lastSyncedAt)}</span>
-              <button type="button" className="disconnect-link" onClick={disconnectGmail}>
+              <span className="sidebar-gmail-time">
+                {formatSyncTime(gmailStatus.lastSyncedAt)}
+              </span>
+              <button
+                type="button"
+                className="disconnect-link"
+                onClick={disconnectGmail}
+              >
                 Disconnect
               </button>
             </div>
@@ -411,7 +422,7 @@ function Dashboard({ darkMode, setDarkMode }) {
                 Connect Gmail
               </button>
             )}
-            
+
             <button
               className="ghost-btn"
               onClick={() => setDarkMode((prev) => !prev)}
@@ -436,9 +447,34 @@ function Dashboard({ darkMode, setDarkMode }) {
         {activeTab === "applications" && (
           <section className="panel list-panel">
             <div className="panel-header list-header">
-              <div>
-                <p>Applications</p>
-                <h2>{jobs.length} visible</h2>
+              <div className="list-header-top">
+                <div>
+                  <p>Applications</p>
+                  <h2>{jobs.length} visible</h2>
+                </div>
+
+                <div
+                  className="view-toggle"
+                  role="group"
+                  aria-label="Switch applications view"
+                >
+                  <button
+                    type="button"
+                    className={viewMode === "list" ? "active" : ""}
+                    onClick={() => setViewMode("list")}
+                    title="List view"
+                  >
+                    ☰ List
+                  </button>
+                  <button
+                    type="button"
+                    className={viewMode === "grid" ? "active" : ""}
+                    onClick={() => setViewMode("grid")}
+                    title="Grid view"
+                  >
+                    ⊞ Grid
+                  </button>
+                </div>
               </div>
 
               <div className="filters">
@@ -483,101 +519,217 @@ function Dashboard({ darkMode, setDarkMode }) {
 
             {isLoading && <p className="loading-state">Loading jobs...</p>}
 
-            <div className="job-list">
-              {!isLoading && jobs.length === 0 && (
-                <div className="empty-state">
-                  <h3>No applications found</h3>
-                  <p>
-                    Add a role or adjust your filters to see applications here.
-                  </p>
-                </div>
-              )}
-
-              {jobs.map((job) => (
-                <div className="job-card" key={job._id}>
-                  <div className="job-header">
-                    <div>
-                      <h3>{job.company}</h3>
-                      <p>{job.role}</p>
+            {!isLoading && jobs.length === 0 ? (
+              <div className="empty-state">
+                <h3>No applications found</h3>
+                <p>
+                  Add a role or adjust your filters to see applications here.
+                </p>
+              </div>
+            ) : viewMode === "list" ? (
+              <div className="table-wrap">
+                <table className="jobs-table">
+                  <thead>
+                    <tr>
+                      <th>Job Position</th>
+                      <th>Company</th>
+                      <th>Location</th>
+                      <th>Status</th>
+                      <th>Resume</th>
+                      <th>Applied</th>
+                      <th>Follow-Up / Next</th>
+                      <th className="actions-col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobs.map((job) => (
+                      <tr key={job._id}>
+                        <td className="role-cell">
+                          <button
+                            type="button"
+                            className="row-title-btn"
+                            onClick={() => openEditModal(job)}
+                          >
+                            {job.role}
+                          </button>
+                          {job.salary && (
+                            <span className="row-sub">{job.salary}</span>
+                          )}
+                        </td>
+                        <td className="company-cell">
+                          <span>{job.company}</span>
+                          {job.jobUrl && (
+                            <a
+                              href={job.jobUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="table-link"
+                              title="Open job posting"
+                            >
+                              ↗
+                            </a>
+                          )}
+                        </td>
+                        <td className="muted-cell">
+                          {job.location || job.workMode || "—"}
+                        </td>
+                        <td>
+                          <select
+                            className={`table-status-select ${job.status.toLowerCase()}`}
+                            value={job.status}
+                            onChange={(e) =>
+                              updateJob(job._id, { status: e.target.value })
+                            }
+                            aria-label={`Update status for ${job.company}`}
+                          >
+                            {STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td>
+                          {job.resumeVersion ? (
+                            <span className="meta-pill">
+                              {job.resumeVersion}
+                            </span>
+                          ) : (
+                            <span className="muted-cell">—</span>
+                          )}
+                        </td>
+                        <td className="muted-cell nowrap">
+                          {new Date(job.appliedDate).toLocaleDateString()}
+                        </td>
+                        <td className="nowrap">
+                          {isUpcomingInterview(job) ? (
+                            <span className="meta-pill alert-info">
+                              Interview{" "}
+                              {new Date(job.interviewDate).toLocaleDateString()}
+                            </span>
+                          ) : isOverdueFollowUp(job) ? (
+                            <span className="meta-pill alert-warn">
+                              Overdue
+                            </span>
+                          ) : job.followUpDate ? (
+                            <span className="muted-cell">
+                              {new Date(job.followUpDate).toLocaleDateString()}
+                            </span>
+                          ) : (
+                            <span className="muted-cell">—</span>
+                          )}
+                        </td>
+                        <td className="actions-cell">
+                          <button
+                            type="button"
+                            className="table-btn"
+                            onClick={() => openEditModal(job)}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="table-btn danger"
+                            onClick={() => deleteJob(job._id)}
+                          >
+                            Delete
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="job-list">
+                {jobs.map((job) => (
+                  <div className="job-card" key={job._id}>
+                    <div className="job-header">
+                      <div>
+                        <h3>{job.company}</h3>
+                        <p>{job.role}</p>
+                      </div>
+                      <span className={`status ${job.status.toLowerCase()}`}>
+                        {job.status}
+                      </span>
                     </div>
-                    <span className={`status ${job.status.toLowerCase()}`}>
-                      {job.status}
-                    </span>
+
+                    <div className="job-meta">
+                      {job.workMode && (
+                        <span className="meta-pill">{job.workMode}</span>
+                      )}
+                      {job.location && (
+                        <span className="meta-pill">{job.location}</span>
+                      )}
+                      {job.salary && (
+                        <span className="meta-pill">{job.salary}</span>
+                      )}
+                      {job.resumeVersion && (
+                        <span className="meta-pill">
+                          CV: {job.resumeVersion}
+                        </span>
+                      )}
+                      {isUpcomingInterview(job) && (
+                        <span className="meta-pill alert-info">
+                          Interview:{" "}
+                          {new Date(job.interviewDate).toLocaleDateString()}
+                        </span>
+                      )}
+                      {isOverdueFollowUp(job) && (
+                        <span className="meta-pill alert-warn">
+                          Follow-up due
+                        </span>
+                      )}
+                    </div>
+
+                    {(job.notes || job.jobDescription) && (
+                      <p className="job-description">
+                        {job.notes || job.jobDescription}
+                      </p>
+                    )}
+
+                    <small>
+                      Applied {new Date(job.appliedDate).toLocaleDateString()}
+                      {job.referral ? ` • Referral: ${job.referral}` : ""}
+                      {job.jobUrl && (
+                        <>
+                          {" • "}
+                          <a href={job.jobUrl} target="_blank" rel="noreferrer">
+                            Job posting ↗
+                          </a>
+                        </>
+                      )}
+                    </small>
+
+                    <div className="job-actions">
+                      <select
+                        value={job.status}
+                        onChange={(e) =>
+                          updateJob(job._id, { status: e.target.value })
+                        }
+                        aria-label={`Update status for ${job.company}`}
+                      >
+                        {STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        onClick={() => openEditModal(job)}
+                      >
+                        Edit
+                      </button>
+                      <button type="button" onClick={() => deleteJob(job._id)}>
+                        Delete
+                      </button>
+                    </div>
                   </div>
-
-                  <div className="job-meta">
-                    {job.workMode && (
-                      <span className="meta-pill">{job.workMode}</span>
-                    )}
-                    {job.location && (
-                      <span className="meta-pill">{job.location}</span>
-                    )}
-                    {job.salary && (
-                      <span className="meta-pill">{job.salary}</span>
-                    )}
-                    {job.resumeVersion && (
-                      <span className="meta-pill">CV: {job.resumeVersion}</span>
-                    )}
-                    {isUpcomingInterview(job) && (
-                      <span className="meta-pill alert-info">
-                        Interview:{" "}
-                        {new Date(job.interviewDate).toLocaleDateString()}
-                      </span>
-                    )}
-                    {isOverdueFollowUp(job) && (
-                      <span className="meta-pill alert-warn">
-                        Follow-up due
-                      </span>
-                    )}
-                  </div>
-
-                  {(job.notes || job.jobDescription) && (
-                    <p className="job-description">
-                      {job.notes || job.jobDescription}
-                    </p>
-                  )}
-
-                  <small>
-                    Applied {new Date(job.appliedDate).toLocaleDateString()}
-                    {job.referral ? ` • Referral: ${job.referral}` : ""}
-                    {job.jobUrl && (
-                      <>
-                        {" • "}
-                        <a href={job.jobUrl} target="_blank" rel="noreferrer">
-                          Job posting ↗
-                        </a>
-                      </>
-                    )}
-                  </small>
-
-                  <div className="job-actions">
-                    <select
-                      value={job.status}
-                      onChange={(e) =>
-                        updateJob(job._id, { status: e.target.value })
-                      }
-                      aria-label={`Update status for ${job.company}`}
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      onClick={() => openEditModal(job)}
-                    >
-                      Edit
-                    </button>
-                    <button type="button" onClick={() => deleteJob(job._id)}>
-                      Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
@@ -867,7 +1019,9 @@ function Dashboard({ darkMode, setDarkMode }) {
                     list="resume-versions-list"
                     placeholder="Select saved resume or type name"
                     value={form.resumeVersion}
-                    onChange={(e) => setForm({ ...form, resumeVersion: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, resumeVersion: e.target.value })
+                    }
                   />
                 </label>
 

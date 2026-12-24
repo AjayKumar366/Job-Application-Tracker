@@ -1114,3 +1114,209 @@ body.dark .status.rejected  { color: #f87171; }
 .disconnect-link:hover {
   text-decoration: underline;
 }
+
+/* ---------- Applications View Toggle & Table ---------- */
+.list-header-top {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.view-toggle {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+}
+
+.view-toggle button {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  padding: 6px 12px;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.view-toggle button:hover {
+  color: var(--text);
+}
+
+.view-toggle button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.table-wrap {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  width: 100%;
+}
+
+.jobs-table {
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  min-width: 820px;
+  width: 100%;
+}
+
+.jobs-table thead {
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.jobs-table th {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  padding: 12px 14px;
+  text-align: left;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.jobs-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 12px 14px;
+  vertical-align: middle;
+}
+
+.jobs-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.jobs-table tbody tr {
+  transition: background 120ms ease;
+}
+
+.jobs-table tbody tr:hover {
+  background: var(--surface-subtle);
+}
+
+.role-cell {
+  max-width: 240px;
+}
+
+.row-title-btn {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  cursor: pointer;
+  display: block;
+  font: inherit;
+  font-weight: 600;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-title-btn:hover {
+  color: var(--accent);
+}
+
+.row-sub {
+  color: var(--muted);
+  display: block;
+  font-size: 0.76rem;
+  margin-top: 2px;
+}
+
+.company-cell {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.table-link {
+  color: var(--accent);
+  font-size: 0.8rem;
+  margin-left: 6px;
+  text-decoration: none;
+}
+
+.muted-cell {
+  color: var(--muted);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.table-status-select {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  outline: none;
+  padding: 4px 10px;
+}
+
+.table-status-select.wishlist  { background: rgba(100, 116, 139, 0.14); color: #64748b; }
+.table-status-select.applied   { background: rgba(59, 130, 246, 0.14);  color: #2563eb; }
+.table-status-select.oa        { background: rgba(139, 92, 246, 0.15);  color: #7c3aed; }
+.table-status-select.interview { background: rgba(245, 158, 11, 0.16);  color: #d97706; }
+.table-status-select.offer     { background: rgba(16, 185, 129, 0.15);  color: #059669; }
+.table-status-select.rejected  { background: rgba(239, 68, 68, 0.14);   color: #dc2626; }
+
+body.dark .table-status-select { background-color: var(--bg); }
+body.dark .table-status-select.wishlist  { color: #cbd5e1; }
+body.dark .table-status-select.applied   { color: #60a5fa; }
+body.dark .table-status-select.oa        { color: #a78bfa; }
+body.dark .table-status-select.interview { color: #fbbf24; }
+body.dark .table-status-select.offer     { color: #34d399; }
+body.dark .table-status-select.rejected  { color: #f87171; }
+
+.actions-col {
+  text-align: right !important;
+}
+
+.actions-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.table-btn {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  margin-left: 6px;
+  padding: 5px 10px;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.table-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+.table-btn.danger {
+  background: var(--danger-soft);
+  border-color: transparent;
+  color: var(--danger);
+}
+
+.table-btn.danger:hover {
+  background: var(--danger);
+  color: #ffffff;
+}

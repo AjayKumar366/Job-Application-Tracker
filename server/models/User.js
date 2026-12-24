@@ -18,7 +18,8 @@ const userSchema = new mongoose.Schema({
     password: {
         type: String,
         required: false,
-        default: ""
+        default: "",
+        select: false
     },
     googleId : {
         type:String,
@@ -27,8 +28,8 @@ const userSchema = new mongoose.Schema({
     gmail: {
         connected: { type: Boolean, default: false },
         email: { type: String, default: "" },
-        accessToken: { type: String, default: "" },
-        refreshToken: { type: String, default: "" },
+        accessToken: { type: String, default: "", select: false },
+        refreshToken: { type: String, default: "", select: false },
         expiryDate: { type: Number, default: 0 },
         lastSyncedAt: { type: Date, default: null }
     }

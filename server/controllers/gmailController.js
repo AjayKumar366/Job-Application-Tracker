@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Job = require('../models/job');
 const { parseJobEmail } = require('../utils/emailJobParser');
+const { encryptToken, decryptToken } = require("../utils/tokenCrypto");
 
 const createOAuthClient = () =>
     new google.auth.OAuth2(
@@ -75,7 +76,7 @@ exports.handleCallback = async (req, res) => {
                 return res.redirect(`${clientOrigin}/Login?gmail=error`);
             }
 
-            let user = await User.findOne({ email });
+            let user = await User.findOne({ email }).select("+gmail.refreshToken");
             if (!user) {
                 user = await User.create({
                     name: googleUser.name || email.split("@")[0],
@@ -89,8 +90,10 @@ exports.handleCallback = async (req, res) => {
             user.gmail = {
                 connected: true,
                 email,
-                accessToken: tokens.access_token || "",
-                refreshToken: tokens.refresh_token || user.gmail?.refreshToken || "",
+                accessToken: tokens.access_token ? encryptToken(tokens.access_token) : "",
+                refreshToken: tokens.refresh_token
+                    ? encryptToken(tokens.refresh_token)
+                    : (user.gmail?.refreshToken || ""),
                 expiryDate: tokens.expiry_date || 0,
                 lastSyncedAt: user.gmail?.lastSyncedAt || null
             };
@@ -104,7 +107,7 @@ exports.handleCallback = async (req, res) => {
         const gmail = google.gmail({ version: "v1", auth: oauth2Client });
         const profile = await gmail.users.getProfile({ userId: "me" });
 
-        const user = await User.findById(decoded.userId);
+        const user = await User.findById(decoded.userId).select("+gmail.refreshToken");
         if (!user) {
             return res.redirect(`${clientOrigin}/Dashboard?gmail=error`);
         }
@@ -112,8 +115,10 @@ exports.handleCallback = async (req, res) => {
         user.gmail = {
             connected: true,
             email: profile.data.emailAddress || "",
-            accessToken: tokens.access_token || "",
-            refreshToken: tokens.refresh_token || user.gmail?.refreshToken || "",
+            accessToken: tokens.access_token ? encryptToken(tokens.access_token) : "",
+            refreshToken: tokens.refresh_token
+                ? encryptToken(tokens.refresh_token)
+                : (user.gmail?.refreshToken || ""),
             expiryDate: tokens.expiry_date || 0,
             lastSyncedAt: user.gmail?.lastSyncedAt || null
         };
@@ -161,16 +166,48 @@ exports.disconnectGmail = async (req, res) => {
 
 exports.syncEmails = async (req, res) => {
     try {
-        const user = await User.findById(req.user.id);
-        if (!user?.gmail?.connected || !user.gmail.refreshToken) {
-            return res.status(400).json({ message: "Connect your Gmail account first" });
+        const user = await User.findById(req.user.id).select("+gmail.accessToken +gmail.refreshToken");
+        if (!user || !user.gmail?.connected) {
+            return res.status(400).json({ message: "Gmail is not connected" });
+        }
+
+        let accessToken = "";
+        let refreshToken = "";
+        try {
+            accessToken = decryptToken(user.gmail.accessToken);
+            refreshToken = decryptToken(user.gmail.refreshToken);
+        } catch (cryptoErr) {
+            return res.status(401).json({
+                message: "Stored Gmail credentials need to be refreshed. Please disconnect and reconnect Gmail."
+            });
         }
 
         const oauth2Client = createOAuthClient();
         oauth2Client.setCredentials({
-            access_token: user.gmail.accessToken,
-            refresh_token: user.gmail.refreshToken,
+            access_token: accessToken,
+            refresh_token: refreshToken,
             expiry_date: user.gmail.expiryDate
+        });
+
+        // Re-encrypt whenever googleapis refreshes an expired access token
+        oauth2Client.on("tokens", async (refreshed) => {
+            try {
+                const updates = {};
+                if (refreshed.access_token) {
+                    updates["gmail.accessToken"] = encryptToken(refreshed.access_token);
+                }
+                if (refreshed.refresh_token) {
+                    updates["gmail.refreshToken"] = encryptToken(refreshed.refresh_token);
+                }
+                if (refreshed.expiry_date) {
+                    updates["gmail.expiryDate"] = refreshed.expiry_date;
+                }
+                if (Object.keys(updates).length > 0) {
+                    await User.updateOne({ _id: user._id }, { $set: updates });
+                }
+            } catch (err) {
+                console.error("Failed to persist refreshed encrypted Gmail token:", err);
+            }
         });
 
         const gmail = google.gmail({ version: "v1", auth: oauth2Client });
@@ -266,5 +303,44 @@ exports.syncEmails = async (req, res) => {
     } catch (err) {
         console.error("Gmail sync error:", err);
         res.status(500).json({ message: "Failed to sync Gmail: " + err.message });
+    }
+};
+
+exports.disconnectGmail = async (req, res) => {
+    try {
+        const user = await User.findById(req.user.id).select("+gmail.accessToken +gmail.refreshToken");
+        if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        // Best-effort revocation with Google so the token is invalidated immediately
+        try {
+            const tokenToRevoke =
+                (user.gmail?.refreshToken && decryptToken(user.gmail.refreshToken)) ||
+                (user.gmail?.accessToken && decryptToken(user.gmail.accessToken));
+
+            if (tokenToRevoke) {
+                const oauth2Client = createOAuthClient();
+                await oauth2Client.revokeToken(tokenToRevoke);
+            }
+        } catch (revokeErr) {
+            // Proceed even if token was already expired/revoked or in legacy plaintext format
+            console.warn("Gmail token revocation skipped:", revokeErr.message);
+        }
+
+        user.gmail = {
+            connected: false,
+            email: "",
+            accessToken: "",
+            refreshToken: "",
+            expiryDate: 0,
+            lastSyncedAt: null
+        };
+        await user.save();
+
+        res.json({ message: "Gmail disconnected and access revoked" });
+    } catch (err) {
+        console.error("Disconnect Gmail error:", err);
+        res.status(500).json({ message: "Failed to disconnect Gmail" });
     }
 };
