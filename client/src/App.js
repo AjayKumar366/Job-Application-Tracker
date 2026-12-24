@@ -1,18 +1,42 @@
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import "./App.css";
 import { useEffect, useState } from "react";
+import api from "./api/client";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Dashboard from "./pages/Dashboard";
 
+function useAuthCheck() {
+  const [status, setStatus] = useState("loading"); // "loading" | "authed" | "guest"
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get("/auth/me")
+      .then(() => {
+        if (active) setStatus("authed");
+      })
+      .catch(() => {
+        if (active) setStatus("guest");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return status;
+}
+
 function ProtectedRoute({ children }) {
-  const token = localStorage.getItem("token");
-  return token ? children : <Navigate to="/Login" replace />;
+  const status = useAuthCheck();
+  if (status === "loading") return null;
+  return status === "authed" ? children : <Navigate to="/Login" replace />;
 }
 
 function PublicRoute({ children }) {
-  const token = localStorage.getItem("token");
-  return token ? <Navigate to="/Dashboard" replace /> : children;
+  const status = useAuthCheck();
+  if (status === "loading") return null;
+  return status === "authed" ? <Navigate to="/Dashboard" replace /> : children;
 }
 
 function App() {

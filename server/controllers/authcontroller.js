@@ -4,6 +4,7 @@ const { extractSkills } = require('../utils/atsAnalyzer');
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
 const Jwt = require('jsonwebtoken');
+const {setAuthCookie, clearAuthCookie } = require("../utils/authCookie");
 
 exports.signup = async (req, res) => {
     try {
@@ -55,7 +56,10 @@ exports.login = async (req, res) => {
         }
 
         const token = Jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
-        res.json({ token });
+        setAuthCookie(res, token);
+        res.json({ 
+            user: { id: user._id, name: user.name, email: user.email}
+         });
     } catch (err) {
         res.status(500).json({ message: "Server Error" });
     }
@@ -206,12 +210,21 @@ exports.demoLogin = async (req, res) => {
         }
 
         const token = Jwt.sign({ id: demoUser._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
+        setAuthCookie(res, token);
         res.json({
-            token,
-            user: { id: demoUser._id, name: demoUser.name, email: demoUser.email }
+          user: {
+            id: demoUser._id,
+            name: demoUser.name,
+            email: demoUser.email,
+          },
         });
     } catch (err) {
         console.error("Demo login error:", err);
         res.status(500).json({ message: "Failed to start demo session" });
     }
+};
+
+exports.logout = (req, res) => {
+    clearAuthCookie(res);
+    res.json({ message: "Logged out" });
 };

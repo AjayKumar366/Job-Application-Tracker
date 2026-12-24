@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Job = require('../models/job');
 const { parseJobEmail } = require('../utils/emailJobParser');
 const { encryptToken, decryptToken } = require("../utils/tokenCrypto");
+const { setAuthCookie } = require("../utils/authCookie");
 
 const createOAuthClient = () =>
     new google.auth.OAuth2(
@@ -100,8 +101,8 @@ exports.handleCallback = async (req, res) => {
             await user.save();
 
             const appToken = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "1d" });
-            return res.redirect(`${clientOrigin}/Login?token=${encodeURIComponent(appToken)}&gmail=connected`);
-        }
+            setAuthCookie(res, appToken);
+            return res.redirect(`${clientOrigin}/Dashboard?gmail=connected`);        }
 
         // Mode 2: Existing logged-in user connecting Gmail from Dashboard
         const gmail = google.gmail({ version: "v1", auth: oauth2Client });

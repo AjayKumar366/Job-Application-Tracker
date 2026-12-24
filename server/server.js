@@ -4,6 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 require('dotenv').config();
+const cookieParser = require("cookie-parser");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -12,7 +13,7 @@ const allowedOrigin = process.env.CLIENT_ORIGIN || "http://localhost:3000";
 app.set("trust proxy", 1);
 
 app.use(helmet());
-
+app.use(cookieParser);
 app.use(
   cors({
     origin: process.env.CLIENT_ORIGIN || "http://localhost:3000",

@@ -113,11 +113,15 @@ function Dashboard({ darkMode, setDarkMode }) {
   }, [activeTab, search, statusFilter, workModeFilter, sortBy]);
 
   useEffect(() => {
-    api
-      .get("/auth/me")
-      .then((res) => setUser(res.data))
-      .catch(() => {});
-  }, []);
+  api
+    .get("/auth/me")
+    .then((res) => setUser(res.data))
+    .catch((err) => {
+      if (err.response?.status === 401) {
+        navigate("/Login", { replace: true });
+      }
+    });
+}, [navigate]);
 
   useEffect(() => {
     api.get("/resumes").then((res) => setSavedResumes(res.data))
@@ -286,10 +290,16 @@ function Dashboard({ darkMode, setDarkMode }) {
     }
   };
 
-  const logout = () => {
-    localStorage.removeItem("token");
+  const logout = async () => {
+  try {
+    await api.post("/auth/logout");
+  } catch {
+    // ignore network errors on logout
+  } finally {
+    localStorage.removeItem("token"); // cleans up any pre-migration token
     navigate("/Login");
-  };
+  }
+};
 
   const kpiCards = [
     { label: "Total Applications", value: stats?.total ?? jobs.length, className: "applied" },

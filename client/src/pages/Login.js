@@ -19,24 +19,17 @@ function Login({ darkMode, setDarkMode }) {
   const apiBase = process.env.REACT_APP_API_URL || "http://localhost:5000/api";
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const token = params.get("token");
-    const gmail = params.get("gmail");
-
-    if (token) {
-      localStorage.setItem("token", token);
-      navigate(gmail === "connected" ? "/Dashboard?gmail=connected" : "/Dashboard", { replace: true });
-    } else if (gmail === "error") {
-      setError("Google sign-in failed. Please try again.");
-    }
-  }, [navigate]);
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("gmail") === "error") {
+    setError("Google sign-in failed. Please try again.");
+  }
+}, []);
 
   const handleDemoLogin = async () => {
     setError("");
     setIsSubmitting(true);
     try {
       const res = await api.post("/auth/demo");
-      localStorage.setItem("token", res.data.token);
       navigate("/Dashboard");
     } catch (err) {
       setError(err.response?.data?.message || "Failed to load demo account");
@@ -52,7 +45,6 @@ function Login({ darkMode, setDarkMode }) {
 
     try {
       const res = await api.post("/auth/login", form);
-      localStorage.setItem("token", res.data.token);
       navigate("/Dashboard");
     } catch (err) {
       setError(err.response?.data?.message || err.message);
