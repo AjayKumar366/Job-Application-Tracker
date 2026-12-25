@@ -1,8 +1,26 @@
 const mongoose = require('mongoose');
-const pdfParse = require('pdf-parse');
+const pdfParseModule = require('pdf-parse');
 const Resume = require('../models/Resume');
 const Job = require('../models/job');
 const { extractSkills, analyzeAtsMatch } = require('../utils/atsAnalyzer');
+
+const extractPdfText = async (buffer) => {
+    // pdf-parse v2 API
+    if (typeof pdfParseModule.PDFParse === "function") {
+        const parser = new pdfParseModule.PDFParse({ data: buffer });
+        try {
+            const parsed = await parser.getText();
+            return parsed.text?.trim() || "";
+        } finally {
+            await parser.destroy();
+        }
+    }
+
+    // pdf-parse v1 fallback
+    const fn = typeof pdfParseModule === "function" ? pdfParseModule : pdfParseModule.default;
+    const parsed = await fn(buffer);
+    return parsed.text?.trim() || "";
+};
 
 exports.createResume = async (req, res) => {
     try {
@@ -12,8 +30,7 @@ exports.createResume = async (req, res) => {
         if (req.file) {
             fileName = req.file.originalname;
             if (req.file.mimetype === "application/pdf") {
-                const parsed = await pdfParse(req.file.buffer);
-                rawText = parsed.text?.trim() || "";
+                rawText = await extractPdfText(req.file.buffer);
             } else {
                 rawText = req.file.buffer.toString("utf-8").trim();
             }
