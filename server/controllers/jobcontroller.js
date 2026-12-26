@@ -212,3 +212,33 @@ exports.deletejobs = async (req, res) => {
         res.status(500).json({ message: "Server Error" });
     }
 };
+
+exports.bulkDeleteJobs = async (req, res) => {
+    try {
+        const { ids } = req.body;
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({ message: "Select at least one application to delete." });
+        }
+
+        const validIds = [...new Set(ids)]
+            .slice(0, 100)
+            .filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+        if (validIds.length === 0) {
+            return res.status(400).json({ message: "No valid application IDs provided." });
+        }
+
+        const result = await Job.deleteMany({
+            _id: { $in: validIds },
+            userId: req.user.id
+        });
+
+        res.json({
+            deletedCount: result.deletedCount,
+            deletedIds: validIds
+        });
+    } catch (err) {
+        console.error("Bulk delete jobs error:", err);
+        res.status(500).json({ message: "Failed to delete selected applications" });
+    }
+};

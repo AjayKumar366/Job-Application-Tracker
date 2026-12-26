@@ -1320,3 +1320,70 @@ body.dark .table-status-select.rejected  { color: #f87171; }
   background: var(--danger);
   color: #ffffff;
 }
+
+.role-select-header,
+.card-role-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.card-role-select p {
+  margin: 0;
+}
+
+.role-cell-select {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.role-cell-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.job-checkbox {
+  width: 15px;
+  height: 15px;
+  margin-top: 3px;
+  accent-color: var(--accent, #6366f1);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.role-select-header .job-checkbox,
+.card-role-select .job-checkbox {
+  margin-top: 0;
+}
+
+.jobs-table tbody tr.row-selected,
+.job-card.row-selected {
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.bulk-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(99, 102, 241, 0.08);
+}
+
+.bulk-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bulk-delete-btn {
+  padding: 8px 14px;
+  font-weight: 600;
+}

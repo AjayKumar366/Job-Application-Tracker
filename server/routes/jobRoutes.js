@@ -7,7 +7,8 @@ const {
     getJobStats,
     exportJobsCsv,
     updatejobs,
-    deletejobs
+    deletejobs,
+    bulkDeleteJobs
 } = require('../controllers/jobcontroller');
 
 router.post("/", auth, createjobs);
@@ -16,5 +17,6 @@ router.get("/stats", auth, getJobStats);
 router.get("/export", auth, exportJobsCsv);
 router.put("/:id", auth, updatejobs);
 router.delete("/:id", auth, deletejobs);
+router.post("/bulk/delete", auth, bulkDeleteJobs);
 
 module.exports = router;

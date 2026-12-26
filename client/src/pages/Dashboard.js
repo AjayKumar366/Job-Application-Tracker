@@ -4,7 +4,14 @@ import api from "../api/client";
 import "./Dashboard.css";
 import ResumeStudio from "../components/ResumeStudio";
 
-const STATUSES = ["Wishlist", "Applied", "OA", "Interview", "Offer", "Rejected"];
+const STATUSES = [
+  "Wishlist",
+  "Applied",
+  "OA",
+  "Interview",
+  "Offer",
+  "Rejected",
+];
 const WORK_MODES = ["Remote", "Hybrid", "Onsite"];
 
 const EMPTY_FORM = {
@@ -21,16 +28,17 @@ const EMPTY_FORM = {
   interviewDate: "",
   followUpDate: "",
   jobDescription: "",
-  notes: ""
+  notes: "",
 };
 
-const toDateInput = (val) => (val ? new Date(val).toISOString().split("T")[0] : "");
+const toDateInput = (val) =>
+  val ? new Date(val).toISOString().split("T")[0] : "";
 
 const normalizePayload = (data) => ({
   ...data,
   appliedDate: data.appliedDate || new Date().toISOString(),
   interviewDate: data.interviewDate || null,
-  followUpDate: data.followUpDate || null
+  followUpDate: data.followUpDate || null,
 });
 
 const isOverdueFollowUp = (job) => {
@@ -60,6 +68,8 @@ const isUpcomingInterview = (job) =>
 function Dashboard({ darkMode, setDarkMode }) {
   const [user, setUser] = useState(null);
   const [jobs, setJobs] = useState([]);
+  const [selectedJobIds, setSelectedJobIds] = useState([]);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [stats, setStats] = useState(null);
   const [activeTab, setActiveTab] = useState("applications");
   const [search, setSearch] = useState("");
@@ -81,11 +91,27 @@ function Dashboard({ darkMode, setDarkMode }) {
   const [syncMessage, setSyncMessage] = useState("");
   const navigate = useNavigate();
   const [savedResumes, setSavedResumes] = useState([]);
-  const [viewMode, setViewMode] = useState(() => localStorage.getItem("applicationsViewMode") || "list");
-  
+  const [viewMode, setViewMode] = useState(
+    () => localStorage.getItem("applicationsViewMode") || "list",
+  );
+
   useEffect(() => {
     localStorage.setItem("applicationsViewMode", viewMode);
   }, [viewMode]);
+
+  const allVisibleSelected =
+    jobs.length > 0 && jobs.every((j) => selectedJobIds.includes(j._id));
+
+  useEffect(() => {
+    const visibleIds = new Set(jobs.map((j) => j._id));
+    setSelectedJobIds((prev) => prev.filter((id) => visibleIds.has(id)));
+  }, [jobs]);
+
+  useEffect(() => {
+    if (activeTab !== "applications") {
+      setSelectedJobIds([]);
+    }
+  }, [activeTab]);
 
   const fetchDashboardData = useCallback(async () => {
     setError("");
@@ -94,37 +120,42 @@ function Dashboard({ darkMode, setDarkMode }) {
       const [jobsRes, statsRes] = await Promise.all([
         api.get("/jobs", {
           params: isListView
-          ? {
-            q: search || undefined,
-            status: statusFilter,
-            workMode: workModeFilter,
-            sort: sortBy
-          } : { sort: "newest"}
+            ? {
+                q: search || undefined,
+                status: statusFilter,
+                workMode: workModeFilter,
+                sort: sortBy,
+              }
+            : { sort: "newest" },
         }),
-        api.get("/jobs/stats")
+        api.get("/jobs/stats"),
       ]);
       setJobs(jobsRes.data);
       setStats(statsRes.data);
     } catch (err) {
-      setError("Failed to load data: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to load data: " + (err.response?.data?.message || err.message),
+      );
     } finally {
       setIsLoading(false);
     }
   }, [activeTab, search, statusFilter, workModeFilter, sortBy]);
 
   useEffect(() => {
-  api
-    .get("/auth/me")
-    .then((res) => setUser(res.data))
-    .catch((err) => {
-      if (err.response?.status === 401) {
-        navigate("/Login", { replace: true });
-      }
-    });
-}, [navigate]);
+    api
+      .get("/auth/me")
+      .then((res) => setUser(res.data))
+      .catch((err) => {
+        if (err.response?.status === 401) {
+          navigate("/Login", { replace: true });
+        }
+      });
+  }, [navigate]);
 
   useEffect(() => {
-    api.get("/resumes").then((res) => setSavedResumes(res.data))
+    api
+      .get("/resumes")
+      .then((res) => setSavedResumes(res.data))
       .catch(() => {});
   }, [activeTab]);
 
@@ -198,14 +229,22 @@ function Dashboard({ darkMode, setDarkMode }) {
   };
 
   const disconnectGmail = async () => {
-    if (!window.confirm("Disconnect Gmail auto-sync? Existing imported jobs will stay in your tracker.")) return;
+    if (
+      !window.confirm(
+        "Disconnect Gmail auto-sync? Existing imported jobs will stay in your tracker.",
+      )
+    )
+      return;
     setError("");
     try {
       await api.delete("/gmail/disconnect");
       setGmailStatus({ connected: false, email: "", lastSyncedAt: null });
       setSyncMessage("Gmail disconnected.");
     } catch (err) {
-      setError("Failed to disconnect Gmail: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to disconnect Gmail: " +
+          (err.response?.data?.message || err.message),
+      );
     }
   };
 
@@ -214,25 +253,34 @@ function Dashboard({ darkMode, setDarkMode }) {
     setError("");
     try {
       await api.post("/jobs", normalizePayload(form));
-      setForm({ ...EMPTY_FORM, appliedDate: new Date().toISOString().split("T")[0] });
+      setForm({
+        ...EMPTY_FORM,
+        appliedDate: new Date().toISOString().split("T")[0],
+      });
       setShowAddModal(false);
       fetchDashboardData();
     } catch (err) {
-      setError("Failed to create job: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to create job: " + (err.response?.data?.message || err.message),
+      );
     }
   };
 
   const updateJob = async (id, updatedData) => {
     setError("");
     const previousJobs = jobs;
-    setJobs((prev) => prev.map((j) => (j._id === id ? { ...j, ...updatedData } : j)));
+    setJobs((prev) =>
+      prev.map((j) => (j._id === id ? { ...j, ...updatedData } : j)),
+    );
 
     try {
       await api.put(`/jobs/${id}`, updatedData);
       fetchDashboardData();
     } catch (err) {
       setJobs(previousJobs);
-      setError("Failed to update job: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to update job: " + (err.response?.data?.message || err.message),
+      );
     }
   };
 
@@ -251,7 +299,58 @@ function Dashboard({ darkMode, setDarkMode }) {
       if (editingJob?._id === id) setEditingJob(null);
       fetchDashboardData();
     } catch (err) {
-      setError("Failed to delete job: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to delete job: " + (err.response?.data?.message || err.message),
+      );
+    }
+  };
+
+  const toggleSelectJob = (jobId) => {
+    setSelectedJobIds((prev) =>
+      prev.includes(jobId)
+        ? prev.filter((id) => id !== jobId)
+        : [...prev, jobId],
+    );
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedJobIds([]);
+    } else {
+      setSelectedJobIds(jobs.map((j) => j._id));
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedJobIds.length === 0 || bulkDeleting) return;
+
+    const count = selectedJobIds.length;
+    if (
+      !window.confirm(
+        `Delete ${count} selected application${count > 1 ? "s" : ""}? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    setBulkDeleting(true);
+    try {
+      await api.post("/jobs/bulk-delete", { ids: selectedJobIds });
+      const deletedSet = new Set(selectedJobIds);
+      setJobs((prev) => prev.filter((job) => !deletedSet.has(job._id)));
+      if (editingJob && deletedSet.has(editingJob._id)) {
+        setEditingJob(null);
+      }
+      setSelectedJobIds([]);
+      fetchDashboardData();
+    } catch (err) {
+      console.error("Bulk delete failed:", err);
+      setError(
+        err.response?.data?.message ||
+          "Failed to delete selected applications.",
+      );
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -267,7 +366,9 @@ function Dashboard({ darkMode, setDarkMode }) {
       link.remove();
       window.URL.revokeObjectURL(url);
     } catch (err) {
-      setError("Failed to export CSV: " + (err.response?.data?.message || err.message));
+      setError(
+        "Failed to export CSV: " + (err.response?.data?.message || err.message),
+      );
     }
   };
 
@@ -277,7 +378,7 @@ function Dashboard({ darkMode, setDarkMode }) {
       ...job,
       appliedDate: toDateInput(job.appliedDate),
       interviewDate: toDateInput(job.interviewDate),
-      followUpDate: toDateInput(job.followUpDate)
+      followUpDate: toDateInput(job.followUpDate),
     });
   };
 
@@ -291,21 +392,37 @@ function Dashboard({ darkMode, setDarkMode }) {
   };
 
   const logout = async () => {
-  try {
-    await api.post("/auth/logout");
-  } catch {
-    // ignore network errors on logout
-  } finally {
-    localStorage.removeItem("token"); // cleans up any pre-migration token
-    navigate("/Login");
-  }
-};
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // ignore network errors on logout
+    } finally {
+      localStorage.removeItem("token"); // cleans up any pre-migration token
+      navigate("/Login");
+    }
+  };
 
   const kpiCards = [
-    { label: "Total Applications", value: stats?.total ?? jobs.length, className: "applied" },
-    { label: "Response Rate", value: `${stats?.responseRate ?? 0}%`, className: "interview" },
-    { label: "Interview Rate", value: `${stats?.interviewRate ?? 0}%`, className: "offer" },
-    { label: "Needs Follow-Up", value: stats?.overdueFollowUps ?? 0, className: "rejected" }
+    {
+      label: "Total Applications",
+      value: stats?.total ?? jobs.length,
+      className: "applied",
+    },
+    {
+      label: "Response Rate",
+      value: `${stats?.responseRate ?? 0}%`,
+      className: "interview",
+    },
+    {
+      label: "Interview Rate",
+      value: `${stats?.interviewRate ?? 0}%`,
+      className: "offer",
+    },
+    {
+      label: "Needs Follow-Up",
+      value: stats?.overdueFollowUps ?? 0,
+      className: "rejected",
+    },
   ];
 
   const upcomingList = jobs
@@ -453,6 +570,43 @@ function Dashboard({ darkMode, setDarkMode }) {
 
         {error && <p className="form-error">{error}</p>}
         {syncMessage && <p className="status-banner">{syncMessage}</p>}
+        {activeTab === "applications" && selectedJobIds.length > 0 && (
+          <div className="bulk-action-bar">
+            <span>
+              <strong>{selectedJobIds.length}</strong> selected
+            </span>
+            <div className="bulk-action-buttons">
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={toggleSelectAllVisible}
+                disabled={bulkDeleting}
+              >
+                {allVisibleSelected
+                  ? "Deselect all"
+                  : `Select all (${jobs.length})`}
+              </button>
+              <button
+                type="button"
+                className="ghost-btn"
+                onClick={() => setSelectedJobIds([])}
+                disabled={bulkDeleting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="table-btn danger bulk-delete-btn"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleting}
+              >
+                {bulkDeleting
+                  ? "Deleting..."
+                  : `Delete (${selectedJobIds.length})`}
+              </button>
+            </div>
+          </div>
+        )}
 
         {activeTab === "applications" && (
           <section className="panel list-panel">
@@ -541,7 +695,18 @@ function Dashboard({ darkMode, setDarkMode }) {
                 <table className="jobs-table">
                   <thead>
                     <tr>
-                      <th>Job Position</th>
+                      <th>
+                        <label className="role-select-header">
+                          <input
+                            type="checkbox"
+                            className="job-checkbox"
+                            checked={allVisibleSelected}
+                            onChange={toggleSelectAllVisible}
+                            aria-label="Select all visible applications"
+                          />
+                          <span>Job Role</span>
+                        </label>
+                      </th>
                       <th>Company</th>
                       <th>Location</th>
                       <th>Status</th>
@@ -553,18 +718,34 @@ function Dashboard({ darkMode, setDarkMode }) {
                   </thead>
                   <tbody>
                     {jobs.map((job) => (
-                      <tr key={job._id}>
+                      <tr
+                        key={job._id}
+                        className={
+                          selectedJobIds.includes(job._id) ? "row-selected" : ""
+                        }
+                      >
                         <td className="role-cell">
-                          <button
-                            type="button"
-                            className="row-title-btn"
-                            onClick={() => openEditModal(job)}
-                          >
-                            {job.role}
-                          </button>
-                          {job.salary && (
-                            <span className="row-sub">{job.salary}</span>
-                          )}
+                          <div className="role-cell-select">
+                            <input
+                              type="checkbox"
+                              className="job-checkbox"
+                              checked={selectedJobIds.includes(job._id)}
+                              onChange={() => toggleSelectJob(job._id)}
+                              aria-label={`Select ${job.role} at ${job.company}`}
+                            />
+                            <div className="role-cell-text">
+                              <button
+                                type="button"
+                                className="row-title-btn"
+                                onClick={() => openEditModal(job)}
+                              >
+                                {job.role}
+                              </button>
+                              {job.salary && (
+                                <span className="row-sub">{job.salary}</span>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="company-cell">
                           <span>{job.company}</span>
@@ -653,11 +834,22 @@ function Dashboard({ darkMode, setDarkMode }) {
             ) : (
               <div className="job-list">
                 {jobs.map((job) => (
-                  <div className="job-card" key={job._id}>
+                  <div className={`job-card ${
+                      selectedJobIds.includes(job._id) ? "row-selected" : ""
+                    }`} key={job._id}>
                     <div className="job-header">
                       <div>
                         <h3>{job.company}</h3>
+                        <label className="card-role-select">
+                          <input
+                            type="checkbox"
+                            className="job-checkbox"
+                            checked={selectedJobIds.includes(job._id)}
+                            onChange={() => toggleSelectJob(job._id)}
+                            aria-label={`Select ${job.role} at ${job.company}`}
+                          />
                         <p>{job.role}</p>
+                        </label>
                       </div>
                       <span className={`status ${job.status.toLowerCase()}`}>
                         {job.status}
