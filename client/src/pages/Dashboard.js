@@ -142,7 +142,7 @@ function Dashboard({ darkMode, setDarkMode }) {
       .catch(() => {});
 
     const params = new URLSearchParams(window.location.search);
-    if (params.get("gmail") == "connected") {
+    if (params.get("gmail") === "connected") {
       setSyncMessage(
         "Gmail connected. Click sync to import your recent applications.",
       );
@@ -185,7 +185,7 @@ function Dashboard({ darkMode, setDarkMode }) {
         lastSyncedAt: res.data.lastSyncedAt,
       }));
       setSyncMessage(
-        `Gmail sync complete: ${res.data.created} added, ${res.data.updated} updated (${res.data.scanned} emails scanned).`,
+        `Gmail sync complete: ${res.data.created} added, ${res.data.updated} updated (${res.data.aiParsed ?? 0} AI-parsed, ${res.data.scanned} scanned).`,
       );
       fetchDashboardData();
     } catch (err) {

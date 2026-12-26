@@ -148,7 +148,10 @@ const detectStatus = (subject = "", cleanBody = "") => {
 
 const cleanCompanyName = (raw = "") =>
     raw
-        .replace(/\b(careers|recruiting|recruitment|talent acquisition|talent|hiring|team|jobs|hr|noreply|no-reply|notifications?|updates?)\b/gi, "")
+        .replace(
+            /\b(careers|recruiting|recruitment|talent acquisition|talent|hiring|team|jobs|hr|noreply|no-reply|notifications?|updates?|workday|myworkday|greenhouse|lever|ashby|icims|smartrecruiters|taleo|bamboohr|jobvite|gr8people|brassring|successfactors)\b/gi,
+            ""
+        )
         .replace(/["'<>|•–—]/g, "")
         .replace(/[.,:;!?]+$/g, "")
         .replace(/\s+/g, " ")
@@ -340,7 +343,7 @@ const extractWorkMode = (role = "", cleanBody = "") => {
     return "Hybrid";
 };
 
-const parseJobEmail = (message) => {
+const extractEmailEnvelope = (message) => {
     const headers = message.payload?.headers || [];
     const getHeader = (name) =>
         headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value || "";
@@ -355,23 +358,39 @@ const parseJobEmail = (message) => {
         return null;
     }
 
-    const status = detectStatus(subject, cleanBody);
-    if (!status) return null;
+    const heuristicStatus = detectStatus(subject, cleanBody);
+    if (!heuristicStatus) return null;
 
-    const company = extractCompany(from, subject, cleanBody);
-    const role = extractRole(subject, cleanBody, company);
-    const workMode = extractWorkMode(role, cleanBody);
     const appliedDate = dateStr && !isNaN(Date.parse(dateStr)) ? new Date(dateStr) : new Date();
 
     return {
         sourceEmailId: message.id,
-        company: company.slice(0, 120),
-        role: role.slice(0, 120),
-        status,
-        workMode,
+        subject,
+        from,
+        cleanBody,
         appliedDate,
-        notes: `Auto-imported from Gmail (${message.id}).\nSubject: ${subject}\nFrom: ${from}`.slice(0, 3000)
+        heuristicStatus
     };
 };
 
-module.exports = { parseJobEmail };
+const parseJobEmail = (message, preExtracted = null) => {
+    const env = preExtracted || extractEmailEnvelope(message);
+    if (!env) return null;
+
+    const company = extractCompany(env.from, env.subject, env.cleanBody);
+    const role = extractRole(env.subject, env.cleanBody, company);
+    const workMode = extractWorkMode(role, env.cleanBody);
+
+    return {
+        sourceEmailId: env.sourceEmailId,
+        company: company.slice(0, 120),
+        role: role.slice(0, 120),
+        status: env.heuristicStatus,
+        workMode,
+        location: "",
+        appliedDate: env.appliedDate,
+        notes: `Auto-imported from Gmail (${env.sourceEmailId}).\nSubject: ${env.subject}\nFrom: ${env.from}`.slice(0, 3000)
+    };
+};
+
+module.exports = { parseJobEmail, extractEmailEnvelope, cleanCompanyName };

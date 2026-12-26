@@ -2,9 +2,10 @@ const { google } = require('googleapis');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Job = require('../models/job');
-const { parseJobEmail } = require('../utils/emailJobParser');
+const { parseJobEmail, extractEmailEnvelope } = require('../utils/emailJobParser');
 const { encryptToken, decryptToken } = require("../utils/tokenCrypto");
 const { setAuthCookie } = require("../utils/authCookie");
+const { parseEmailWithGemini} = require("../services/llmEmailParser");
 
 const createOAuthClient = () =>
     new google.auth.OAuth2(
@@ -145,26 +146,6 @@ exports.getStatus = async (req, res) => {
     }
 };
 
-exports.disconnectGmail = async (req, res) => {
-    try {
-        await User.findByIdAndUpdate(req.user.id, {
-            $set: {
-                gmail: {
-                    connected: false,
-                    email: "",
-                    accessToken: "",
-                    refreshToken: "",
-                    expiryDate: 0,
-                    lastSyncedAt: null
-                }
-            }
-        });
-        res.json({ message: "Gmail disconnected" });
-    } catch (err) {
-        res.status(500).json({ message: "Server Error" });
-    }
-};
-
 exports.syncEmails = async (req, res) => {
     try {
         const user = await User.findById(req.user.id).select("+gmail.accessToken +gmail.refreshToken");
@@ -232,6 +213,9 @@ exports.syncEmails = async (req, res) => {
 
         // Process oldest -> newest so rejections/interviews update earlier "Applied" cards
         const messageRefs = (listRes.data.messages || []).reverse();
+        const maxLlmCalls = Number(process.env.GMAIL_LLM_MAX_PER_SYNC) || 15;
+        let llmCalls = 0;
+        let aiParsed = 0;
         let created = 0;
         let updated = 0;
         let skipped = 0;
@@ -255,7 +239,35 @@ exports.syncEmails = async (req, res) => {
                 format: "full"
             });
 
-            const parsed = parseJobEmail(msgRes.data);
+            // Stage 1: Cheap deterministic pre-filter (blocks alerts/newsletters before calling LLM)
+            const envelope = extractEmailEnvelope(msgRes.data);
+            if (!envelope) {
+                skipped += 1;
+                continue;
+            }
+
+            // Stage 2: Gemini Structured Outputs with automatic regex fallback
+            let parsed = null;
+            if (process.env.GEMINI_API_KEY && llmCalls < maxLlmCalls) {
+                llmCalls += 1;
+                try {
+                    const aiResult = await parseEmailWithGemini(envelope);
+                    if (aiResult?.skip) {
+                        skipped += 1;
+                        continue;
+                    }
+                    if (aiResult) {
+                        parsed = aiResult;
+                        aiParsed += 1;
+                    }
+                } catch (llmErr) {
+                    console.warn(`Gemini parse fallback for email ${ref.id}:`, llmErr.message);
+                }
+            }
+
+            if (!parsed) {
+                parsed = parseJobEmail(msgRes.data, envelope);
+            }
             if (!parsed) {
                 skipped += 1;
                 continue;
@@ -270,6 +282,9 @@ exports.syncEmails = async (req, res) => {
 
                 if (existingJob) {
                     existingJob.status = parsed.status;
+                    if (!existingJob.location && parsed.location) {
+                        existingJob.location = parsed.location;
+                    }
                     existingJob.notes = [existingJob.notes, parsed.notes].filter(Boolean).join("\n\n").slice(0, 3000);
                     await existingJob.save();
                     updated += 1;
@@ -283,6 +298,7 @@ exports.syncEmails = async (req, res) => {
                 role: parsed.role,
                 status: parsed.status,
                 workMode: parsed.workMode,
+                location: parsed.location || "",
                 appliedDate: parsed.appliedDate,
                 notes: parsed.notes,
                 source: "gmail",
@@ -299,6 +315,7 @@ exports.syncEmails = async (req, res) => {
             created,
             updated,
             skipped,
+            aiParsed,
             lastSyncedAt: user.gmail.lastSyncedAt
         });
     } catch (err) {
